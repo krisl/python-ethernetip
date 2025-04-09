@@ -559,7 +559,10 @@ class EtherNetIPSocket(object):
             inst_data = struct.pack("BB", 0x24, inst)
         attr_data = b''
         if attr is not None:
-            attr_data = struct.pack("BB", 0x30, attr)
+            if attr > 255:
+                attr_data = struct.pack("BBH", 0x31, 0, attr)
+            else:
+                attr_data = struct.pack("BB", 0x30, attr)
         data = bytes([(int((len(clas_data) + len(inst_data) + len(attr_data)) / 2))])
         data += clas_data
         data += inst_data
