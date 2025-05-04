@@ -27,7 +27,7 @@ def coverage(session):
         pass
     session.run("coverage", "report")
 
-@nox.session(reuse_venv=True)
+@nox.session
 def docs(session):
     session.install(".")
     session.install("sphinx")

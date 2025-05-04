@@ -9,7 +9,7 @@ requirements = ['dpkt']
 long_description = open('README.md').read()
 
 setuptools.setup(name=package_name,
-                 version="1.1.1",
+                 version="1.1.2",
                  author="Sebastian Block",
                  author_email="sebastian.block@world-wi.de",
                  url="https://codeberg.org/paperwork/python-ethernetip",
