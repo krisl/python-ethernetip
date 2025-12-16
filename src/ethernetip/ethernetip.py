@@ -475,23 +475,76 @@ class EtherNetIP(object):
                         return
                     raise
 
-                addr = addr[0]
-                pkt = UdpRecvDataPacket(buf)
+                addr_ip = addr[0]
 
-                for inst in self.assembly:
-                    conn = self.assembly[inst][0]
-                    iotype = self.assembly[inst][1]
-                    bits = self.assembly[inst][2]
-                    # update i/o
-                    if conn.ipaddr == addr and iotype == EtherNetIP.ENIP_IO_TYPE_INPUT and pkt.conn_id == conn.toconnid:
-                        i = 0
-                        for byte in pkt.data:
-                            for s in range(8):
-                                if byte & (1 << s):
-                                    bits[i] = True
-                                else:
-                                    bits[i] = False
-                                i += 1
+                # OPTIMIZATION: Parse conn_id first from raw buffer to avoid full parsing if not needed
+                # UdpRecvDataPacket header structure:
+                # count(H) 0-2
+                # type_id_seq_addr(H) 2-4
+                # len_seq_addr(H) 4-6
+                # conn_id(I) 6-10
+                if len(buf) >= 10:
+                    conn_id_raw = buf[6:10]
+                    # unpack returns tuple
+                    cid = struct.unpack('<I', conn_id_raw)[0]
+                else:
+                    continue
+
+                # Check against active connections
+                # We can iterate connections and check cid first (integer comparison is fast)
+                # then check ip
+
+                target_assembly = None
+
+                for inst, (conn, iotype, bits) in self.assembly.items():
+                    if cid == conn.toconnid:
+                        if iotype == EtherNetIP.ENIP_IO_TYPE_INPUT and conn.ipaddr == addr_ip:
+                            target_assembly = (conn, bits)
+                            break
+                
+                if target_assembly:
+                    # Now full parse or just extract data
+                    pkt = UdpRecvDataPacket(buf)
+                    bits = target_assembly[1]
+
+                    # conn_id matches, so update i/o
+                    # pkt.data contains the payload
+
+                    # Optimization: manual bit unpacking without nested loops
+                    # bits is a list of booleans/ints
+
+                    # Ensure bits list is large enough (should be)
+
+                    idx = 0
+                    max_len = len(bits)
+
+                    for byte in pkt.data:
+                        # Unroll inner loop or use bit checks
+                        # This 8-step unrolling is faster than the loop overhead
+                        if idx < max_len: bits[idx] = (byte & 0x01) != 0
+                        else: break
+                        idx += 1
+                        if idx < max_len: bits[idx] = (byte & 0x02) != 0
+                        else: break
+                        idx += 1
+                        if idx < max_len: bits[idx] = (byte & 0x04) != 0
+                        else: break
+                        idx += 1
+                        if idx < max_len: bits[idx] = (byte & 0x08) != 0
+                        else: break
+                        idx += 1
+                        if idx < max_len: bits[idx] = (byte & 0x10) != 0
+                        else: break
+                        idx += 1
+                        if idx < max_len: bits[idx] = (byte & 0x20) != 0
+                        else: break
+                        idx += 1
+                        if idx < max_len: bits[idx] = (byte & 0x40) != 0
+                        else: break
+                        idx += 1
+                        if idx < max_len: bits[idx] = (byte & 0x80) != 0
+                        else: break
+                        idx += 1
 
     def explicit_conn(self, ipaddr=None):
         """
