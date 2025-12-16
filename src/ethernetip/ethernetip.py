@@ -969,19 +969,23 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         return None
 
     def sendUdpIO(self, runidle=True):
-        output = b""
+        # Optimization: Use bytearray and local variable cache for speed
+        output = bytearray()
         if runidle:
-            output += b"\x01\x00\x00\x00"
-        cnt = 0
+            output.extend(b"\x01\x00\x00\x00")
+
         val = 0
+        cnt = 0
+        append = output.append
+
         for bit in self.outAssem:
-            if bit is True:
-                val += 1 << cnt
+            if bit:
+                val |= (1 << cnt)
             cnt += 1
             if cnt == 8:
-                cnt = 0
-                output += struct.pack("B", val)
+                append(val)
                 val = 0
+                cnt = 0
 
         pkt = UdpSendDataPacket(seq_num=self.seqnum, seq_count=self.seqnum & 0xffff,
                                 conn_id=self.otconnid,
