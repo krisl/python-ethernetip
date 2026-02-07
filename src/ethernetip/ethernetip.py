@@ -612,7 +612,7 @@ class EtherNetIPSocket(object):
         self.sock.connect((self.ipaddr, ENIP_TCP_PORT))
         self.conn_serial_num = 0
 
-    def delete(self):
+    def __del__(self):
         """Close the socket connection."""
         self.sock.close()
 
@@ -772,12 +772,13 @@ class EtherNetIPSession(EtherNetIPSocket):
     """
 
     def __init__(self, ipaddr):
-        EtherNetIPSocket.__init__(self, ipaddr)
+        super().__init__(ipaddr)
         self.session = 0
 
-    def delete(self):
+    def __del__(self):
         """Clear session handle."""
         self.session = 0
+        super().__del__()
 
     def registerSession(self):
         """
