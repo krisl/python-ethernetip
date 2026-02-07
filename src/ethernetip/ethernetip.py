@@ -132,6 +132,39 @@ CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_CONFIGURATION_SIZE = 0x126
 logger = logging.getLogger(__name__)
 
 
+class EtherNetIPConfig:
+    """
+    Centralized configuration for EtherNet/IP implementation.
+
+    Override these defaults by subclassing or setting attributes after instantiation.
+    """
+    # Network timeouts (in seconds)
+    DEFAULT_TIMEOUT = 10
+    IO_SOCKET_SELECT_TIMEOUT = 2
+
+    # Buffer sizes (in bytes)
+    RECV_BUFFER_SIZE = 1024
+    RECV_BUFFER_SIZE_LARGE = 4096
+
+    # Forward Open defaults
+    FWD_OPEN_RPI_MULTIPLIER = 1000  # Convert ms to µs
+    FWD_OPEN_RANDOM_BASE = 0xE4190000
+    FWD_OPEN_RANDOM_RANGE = 0xFFFF
+
+    # UDP I/O timing
+    UDP_IO_RPI_DEFAULT = 100  # ms
+    UDP_IO_MIN_RPI = 8  # ms
+
+    # Misc
+    TICK_TIME = 250  # ticks for unconnected send (250 ticks = 500 ms)
+    RANDOM_CONTEXT_MIN = 1
+    RANDOM_CONTEXT_MAX = 4026531839
+
+
+# Global config instance - users can modify this or create their own
+config = EtherNetIPConfig()
+
+
 class EncapsulationPacket(dpkt.Packet):
     # commands
     ENCAP_CMD_NOP                       = 0x0000
@@ -473,10 +506,10 @@ class EtherNetIP(object):
             with self._io_state_lock:
                 if self.io_state != 1:
                     break
-            inp, out, err = select.select([self.udpsock], [], [], 2)
+            inp, out, err = select.select([self.udpsock], [], [], config.IO_SOCKET_SELECT_TIMEOUT)
             if len(inp) != 0:
                 try:
-                    buf, addr = self.udpsock.recvfrom(1024)
+                    buf, addr = self.udpsock.recvfrom(config.RECV_BUFFER_SIZE)
                 except OSError:
                     # If we close the socket asynchronously, the recv will
                     # fail
@@ -516,17 +549,19 @@ class EtherNetIP(object):
         self.explicit.append(exp)
         return exp
 
-    def listIDUDP(self, ipaddr=None, timeout=5):
+    def listIDUDP(self, ipaddr=None, timeout=None):
         """
         Send ListIdentify requeset to ipaddr.
 
         :param ipaddr: IP address to send ListIdentify request to
-        :param timeout: Timeout until answer needs to be received (default 5s)
+        :param timeout: Timeout until answer needs to be received (uses config default if None)
         :return: ListIdentify reply or None if no answer received within timeout.
         """
+        if timeout is None:
+            timeout = config.DEFAULT_TIMEOUT
         udpsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         udpsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        context = random.randint(1, 4026531839)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_LISTIDENTITY,
                                   sender_context=context.to_bytes(8, byteorder='big'))
         if ipaddr is None:
@@ -534,7 +569,7 @@ class EtherNetIP(object):
         udpsock.sendto(pkt.pack(), (ipaddr, ENIP_TCP_PORT))
         inp, out, err = select.select([udpsock], [], [], timeout)
         if len(inp) != 0:
-            data = udpsock.recv(1024)
+            data = udpsock.recv(config.RECV_BUFFER_SIZE)
             pkt = EncapsulationPacket()
             pkt.unpack(data)
             if pkt.status == EncapsulationPacket.ENCAP_STATUS_SUCCESS and pkt.command == EncapsulationPacket.ENCAP_CMD_LISTIDENTITY:
@@ -682,7 +717,7 @@ class EtherNetIPSession(EtherNetIPSocket):
                 slot = 0
             route_path = struct.pack("BBBB", 1, 0, port, slot)
 
-            csd = struct.pack("BB", 1, 250)  # 250 ticks -> 500 ms
+            csd = struct.pack("BB", 1, config.TICK_TIME)  # ticks -> timeout
             path = self.mkReqPath(CIP_OBJ_CONNMANAGER, 1, None)
             data = path + csd + message_request + route_path
             service = 0x52
@@ -700,9 +735,9 @@ class EtherNetIPSession(EtherNetIPSocket):
                                   length=len(srr), session=self.session,
                                   sender_context=context.to_bytes(8, byteorder='big'), data=srr)
         self.sock.send(pkt.pack())
-        inp, out, err = select.select([self.sock], [], [], 10)
+        inp, out, err = select.select([self.sock], [], [], config.DEFAULT_TIMEOUT)
         if len(inp) != 0:
-            data = self.sock.recv(4096)
+            data = self.sock.recv(config.RECV_BUFFER_SIZE_LARGE)
             if len(data) > 0:
                 pkt = EncapsulationPacket()
                 pkt.unpack(data)
@@ -818,9 +853,9 @@ class EtherNetIPExpConnection(EtherNetIPSession):
                        direction=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_DIRECTION_CLIENT,
                        trigger=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_TRIGGER_CYCLIC,
                        transport_class=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_CLASS_1):
-        rand = random.randint(1, 0xffff) + 0xE4190000
-        torpi *= 1000
-        otrpi *= 1000
+        rand = random.randint(1, config.FWD_OPEN_RANDOM_RANGE) + config.FWD_OPEN_RANDOM_BASE
+        torpi *= config.FWD_OPEN_RPI_MULTIPLIER
+        otrpi *= config.FWD_OPEN_RPI_MULTIPLIER
         if inputsz is None:
             if self.inAssem is not None:
                 inputsz = len(self.inAssem) / 8
@@ -922,12 +957,12 @@ class EtherNetIPExpConnection(EtherNetIPSession):
                             SocketAddressInfo(ucdih2.data)
                     self.otconnid = fworsp.otconnid
                     self.toconnid = fworsp.toconnid
-                    self.otapi = fworsp.otapi / 1000
-                    if self.otapi < 8:
-                        self.otapi = 8
-                    self.toapi = fworsp.toapi / 1000
-                    if self.toapi < 8:
-                        self.toapi = 8
+                    self.otapi = fworsp.otapi / config.FWD_OPEN_RPI_MULTIPLIER
+                    if self.otapi < config.UDP_IO_MIN_RPI:
+                        self.otapi = config.UDP_IO_MIN_RPI
+                    self.toapi = fworsp.toapi / config.FWD_OPEN_RPI_MULTIPLIER
+                    if self.toapi < config.UDP_IO_MIN_RPI:
+                        self.toapi = config.UDP_IO_MIN_RPI
                     return 0
                 elif udi.data[1] == 0x01:  # Forward open failed with Connection Failure
                     if udi.data[2] > 0:
