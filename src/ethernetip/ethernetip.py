@@ -131,6 +131,7 @@ CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_CONFIGURATION_SIZE = 0x126
 
 logger = logging.getLogger(__name__)
 
+
 class EncapsulationPacket(dpkt.Packet):
     # commands
     ENCAP_CMD_NOP                       = 0x0000
@@ -415,6 +416,7 @@ class EtherNetIP(object):
         self.udpsock   = None
         self.udpthread = None
         self.io_state  = 0
+        self._io_state_lock = threading.Lock()
         self.ip = ip
 
     def registerAssembly(self, iotype, size, inst, conn):
@@ -446,26 +448,31 @@ class EtherNetIP(object):
         """
         Start produce IO
         """
-        if self.io_state == 0:
-            self.udpsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self.udpsock.bind(("0.0.0.0", ENIP_UDP_PORT))
-            self.udpthread = EthernetIOThread(1, self)
-            self.io_state = 1
-            self.udpthread.start()
+        with self._io_state_lock:
+            if self.io_state == 0:
+                self.udpsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                self.udpsock.bind(("0.0.0.0", ENIP_UDP_PORT))
+                self.udpthread = EthernetIOThread(1, self)
+                self.io_state = 1
+                self.udpthread.start()
 
     def stopIO(self):
         """
         Stop producing IO
         """
-        if self.io_state == 1:
-            self.io_state = 0
-            self.udpsock.close()
+        with self._io_state_lock:
+            if self.io_state == 1:
+                self.io_state = 0
+                self.udpsock.close()
 
     def listenUDP(self):
         """
         Function that is called from IO producing :class:`EthernetIOThread`
         """
-        while 1 == self.io_state:
+        while True:
+            with self._io_state_lock:
+                if self.io_state != 1:
+                    break
             inp, out, err = select.select([self.udpsock], [], [], 2)
             if len(inp) != 0:
                 try:
@@ -473,8 +480,9 @@ class EtherNetIP(object):
                 except OSError:
                     # If we close the socket asynchronously, the recv will
                     # fail
-                    if self.io_state == 0:
-                        return
+                    with self._io_state_lock:
+                        if self.io_state == 0:
+                            return
                     raise
 
                 addr = addr[0]
@@ -789,6 +797,7 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         self.otapi = 100
         self.toapi = 100
         self.prod_state = 0
+        self._prod_state_lock = threading.Lock()
         self.prod_thread = None
         self.prodsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.seqnum = 0
@@ -994,16 +1003,21 @@ class EtherNetIPExpConnection(EtherNetIPSession):
 
     def prodThread(self):
         import time
-        while self.prod_state == 1:
+        while True:
+            with self._prod_state_lock:
+                if self.prod_state != 1:
+                    break
             self.sendUdpIO()
             time.sleep(self.otapi / 1000)
 
     def produce(self):
-        if self.prod_state == 0:
-            self.prod_thread = EthernetIOThread(2, None, self)
-            self.prod_state = 1
-            self.prod_thread.start()
+        with self._prod_state_lock:
+            if self.prod_state == 0:
+                self.prod_thread = EthernetIOThread(2, None, self)
+                self.prod_state = 1
+                self.prod_thread.start()
 
     def stopProduce(self):
-        if self.prod_state == 1:
-            self.prod_state = 0
+        with self._prod_state_lock:
+            if self.prod_state == 1:
+                self.prod_state = 0
