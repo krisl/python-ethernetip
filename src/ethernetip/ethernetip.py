@@ -420,6 +420,15 @@ class UdpRecvDataPacket(dpkt.Packet):
 
 
 class EthernetIOThread(threading.Thread):
+    """
+    Worker thread for EtherNet/IP I/O operations.
+
+    Args:
+        typ (int): Thread type (1=UDP listener, 2=producer)
+        enip (EtherNetIP, optional): EtherNetIP instance for type 1
+        conn (EtherNetIPExpConnection, optional): Connection instance for type 2
+    """
+
     def __init__(self, typ, enip=None, conn=None):
         self.typ = typ
         self.enip = enip
@@ -427,6 +436,7 @@ class EthernetIOThread(threading.Thread):
         threading.Thread.__init__(self)
 
     def run(self):
+        """Execute the thread based on its type."""
         if self.typ == 1:
             self.enip.listenUDP()
         elif self.typ == 2:
@@ -582,8 +592,20 @@ class EtherNetIP(object):
 
 class EtherNetIPSocket(object):
     """
-    Socket class
+    Base socket class for EtherNet/IP TCP connections.
+
+    Provides low-level TCP socket functionality for communicating with
+    EtherNet/IP devices on port 44818.
+
+    Args:
+        ip (str): IP address of the target device
+
+    Attributes:
+        ipaddr (str): IP address of the connected device
+        sock (socket.socket): TCP socket connection
+        conn_serial_num (int): Connection serial number counter
     """
+
     def __init__(self, ip):
         self.ipaddr = ip
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -591,9 +613,25 @@ class EtherNetIPSocket(object):
         self.conn_serial_num = 0
 
     def delete(self):
+        """Close the socket connection."""
         self.sock.close()
 
     def mkReqPath(self, clas, inst, attr):
+        """
+        Construct a CIP request path for accessing objects.
+
+        Builds a properly formatted EPATH (Electronic Path) for addressing
+        CIP objects, instances, and attributes. Supports both 8-bit and
+        16-bit path segments for values > 255.
+
+        Args:
+            clas (int): Object class ID (e.g., CIP_OBJ_IDENTITY)
+            inst (int): Instance number
+            attr (int, optional): Attribute ID. If None, no attribute segment is added.
+
+        Returns:
+            bytes: Encoded EPATH ready for CIP messaging
+        """
         if clas > 255:
             clas_data = struct.pack("BBH", 0x21, 0, clas)
         else:
@@ -615,6 +653,26 @@ class EtherNetIPSocket(object):
         return data
 
     def scanNetwork(self, broadcastAddress="255.255.255.0", timeout=10):
+        """
+        Scan network for EtherNet/IP devices via broadcast.
+
+        Sends a ListIdentity broadcast request and collects responses from
+        all devices on the network. Useful for device discovery.
+
+        Args:
+            broadcastAddress (str, optional): Broadcast address to use.
+                Defaults to "255.255.255.0".
+            timeout (int, optional): Scan duration in seconds. Defaults to 10.
+
+        Returns:
+            list[ListIdentifyReply]: List of device identity responses
+
+        Example:
+            >>> conn = EtherNetIPSocket("192.168.1.100")
+            >>> devices = conn.scanNetwork("192.168.1.255", timeout=5)
+            >>> for device in devices:
+            ...     print(device.product_name.decode())
+        """
         import time
         listOfNodes = []
         udpsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -640,6 +698,19 @@ class EtherNetIPSocket(object):
         return listOfNodes
 
     def listID(self):
+        """
+        Request device identity information.
+
+        Returns:
+            ListIdentifyReply: Device identity information, or None on timeout/error
+
+        Example:
+            >>> conn = EtherNetIPSocket("192.168.1.100")
+            >>> identity = conn.listID()
+            >>> if identity:
+            ...     print(f"Product: {identity.product_name.decode()}")
+            ...     print(f"Vendor ID: {identity.vendor_id}")
+        """
         context = random.randint(1, 4026531839)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_LISTIDENTITY,
                                   sender_context=context.to_bytes(8, byteorder='big'))
@@ -657,6 +728,18 @@ class EtherNetIPSocket(object):
         return None
 
     def listServices(self):
+        """
+        Request available services from the device.
+
+        Returns:
+            ListServicesReply: Services information, or None on timeout/error
+
+        Example:
+            >>> conn = EtherNetIPSocket("192.168.1.100")
+            >>> services = conn.listServices()
+            >>> if services:
+            ...     print(f"Capabilities: 0x{services.capability_flags:04X}")
+        """
         context = random.randint(1, 4026531839)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_LISTSERVICES,
                                   sender_context=context.to_bytes(8, byteorder='big'))
@@ -675,14 +758,41 @@ class EtherNetIPSocket(object):
 
 
 class EtherNetIPSession(EtherNetIPSocket):
+    """
+    EtherNet/IP session management.
+
+    Extends EtherNetIPSocket with session registration capabilities.
+    A session must be registered before performing most CIP operations.
+
+    Args:
+        ipaddr (str): IP address of the target device
+
+    Attributes:
+        session (int): Session handle assigned by the device
+    """
+
     def __init__(self, ipaddr):
         EtherNetIPSocket.__init__(self, ipaddr)
         self.session = 0
 
     def delete(self):
+        """Clear session handle."""
         self.session = 0
 
     def registerSession(self):
+        """
+        Register a session with the device.
+
+        Must be called before performing explicit messaging or I/O operations.
+
+        Returns:
+            int: 0 on success, None on failure
+
+        Example:
+            >>> session = EtherNetIPSession("192.168.1.100")
+            >>> if session.registerSession() == 0:
+            ...     print("Session registered successfully")
+        """
         context = random.randint(1, 4026531839)
         csd = RegisterSessionPacket(protocol_version=1, option_flag=0)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_REGISTERSESSION,
@@ -699,6 +809,18 @@ class EtherNetIPSession(EtherNetIPSocket):
         return None
 
     def unregisterSession(self):
+        """
+        Unregister the current session.
+
+        Should be called when closing the connection to properly clean up
+        resources on the device.
+
+        Example:
+            >>> session = EtherNetIPSession("192.168.1.100")
+            >>> session.registerSession()
+            >>> # ... do work ...
+            >>> session.unregisterSession()
+        """
         context = random.randint(1, 4026531839)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_UNREGISTERSESSION,
                                   length=0, session=self.session, sender_context=context.to_bytes(8, byteorder='big'), data=b'')
@@ -784,16 +906,97 @@ class EtherNetIPSession(EtherNetIPSocket):
                                random.randint(1, 4026531839), chk, chkdata)
 
     def getAttrSingle(self, clas, inst, attr, data=b'', chk=0, chkdata="\x00", service=CI_SRV_GET_ATTR_SINGLE, port=None, slot=None):
+        """
+        Read a single attribute from a CIP object.
+
+        Args:
+            clas (int): Object class ID (e.g., CIP_OBJ_IDENTITY)
+            inst (int): Instance number
+            attr (int): Attribute ID to read
+            data (bytes, optional): Additional data. Defaults to b''.
+            chk (int, optional): Validation check flag. Defaults to 0.
+            chkdata (str, optional): Check data. Defaults to "\\x00".
+            service (int, optional): CIP service code. Defaults to CI_SRV_GET_ATTR_SINGLE.
+            port (int, optional): Backplane port for routing. Defaults to None.
+            slot (int, optional): Backplane slot for routing. Defaults to None.
+
+        Returns:
+            list: [status, data] where status is CIP error code (0=success),
+                  or None on timeout
+
+        Example:
+            >>> conn = EtherNetIPSession("192.168.1.100")
+            >>> conn.registerSession()
+            >>> # Read vendor ID (Identity object, instance 1, attribute 1)
+            >>> status, data = conn.getAttrSingle(CIP_OBJ_IDENTITY, 1, 1)
+            >>> if status == 0:
+            ...     vendor_id = struct.unpack("H", data)[0]
+            ...     print(f"Vendor ID: {vendor_id}")
+        """
         path = self.mkReqPath(clas, inst, attr)
         return self.unconnSend(service, path + data,
                                random.randint(1, 4026531839), chk, chkdata, port, slot)
 
     def getAttrAll(self, clas, inst, data=b'', chk=0, chkdata="\x00"):
+        """
+        Read all attributes from a CIP object instance.
+
+        Retrieves all attributes in a single request. The response
+        format depends on the object class definition.
+
+        Args:
+            clas (int): Object class ID
+            inst (int): Instance number
+            data (bytes, optional): Additional data. Defaults to b''.
+            chk (int, optional): Validation check flag. Defaults to 0.
+            chkdata (str, optional): Check data. Defaults to "\\x00".
+
+        Returns:
+            list: [status, data] where status is CIP error code (0=success),
+                  or None on timeout
+
+        Example:
+            >>> conn = EtherNetIPSession("192.168.1.100")
+            >>> conn.registerSession()
+            >>> # Read all Identity object attributes
+            >>> status, data = conn.getAttrAll(CIP_OBJ_IDENTITY, 1)
+            >>> if status == 0:
+            ...     print(f"Identity data: {data.hex()}")
+        """
         path = self.mkReqPath(clas, inst, None)
         return self.unconnSend(CI_SRV_GET_ALL, path + data,
                                random.randint(1, 4026531839), chk, chkdata)
 
     def setAttrSingle(self, clas, inst, attr, data):
+        """
+        Write a single attribute to a CIP object.
+
+        Supports both binary data and string values. Strings are automatically
+        encoded with proper length and padding.
+
+        Args:
+            clas (int): Object class ID (e.g., CIP_OBJ_TCPIP)
+            inst (int): Instance number
+            attr (int): Attribute ID to write
+            data (bytes or str): Value to write. Strings are auto-encoded.
+
+        Returns:
+            list: [status, data] where status is CIP error code (0=success),
+                  or None on timeout
+
+        Example:
+            >>> conn = EtherNetIPSession("192.168.1.100")
+            >>> conn.registerSession()
+            >>> # Set hostname (TCP/IP object, instance 1, attribute 6)
+            >>> status, _ = conn.setAttrSingle(CIP_OBJ_TCPIP, 1, 6, "MyDevice")
+            >>> if status == 0:
+            ...     print("Hostname set successfully")
+            >>>
+            >>> # Set binary attribute
+            >>> import struct
+            >>> value = struct.pack("I", 12345)
+            >>> conn.setAttrSingle(0x84, 1, 10, value)
+        """
         if isinstance(data, str):
             # string values need a special attention (add length before and a padding byte behind)
             data_len = len(data)
@@ -805,6 +1008,32 @@ class EtherNetIPSession(EtherNetIPSocket):
                                random.randint(1, 4026531839), 0, "")
 
     def setAttrAll(self, clas, inst, data):
+        """
+        Write all attributes to a CIP object instance.
+
+        Sets all attributes in a single request. The data format
+        depends on the object class definition.
+
+        Args:
+            clas (int): Object class ID
+            inst (int): Instance number
+            data (bytes or str): Attribute data. Strings are auto-encoded.
+
+        Returns:
+            list: [status, data] where status is CIP error code (0=success),
+                  or None on timeout
+
+        Note:
+            Not all objects support Set Attribute All service.
+            Check the device profile for supported services.
+
+        Example:
+            >>> conn = EtherNetIPSession("192.168.1.100")
+            >>> conn.registerSession()
+            >>> # Set all attributes (format depends on object)
+            >>> attr_data = struct.pack("HHI", 1, 2, 3)
+            >>> status, _ = conn.setAttrAll(0x64, 1, attr_data)
+        """
         if isinstance(data, str):
             # string values need a special attention (add length before and a padding byte behind)
             data_len = len(data)
@@ -816,6 +1045,25 @@ class EtherNetIPSession(EtherNetIPSocket):
                                random.randint(1, 4026531839), 0, "")
 
     def resetService(self, inst=1, resetType=0):
+        """
+        Send reset service to the device.
+
+        Args:
+            inst (int, optional): Identity object instance. Defaults to 1.
+            resetType (int, optional): Reset type (0=power cycle, 1=return to factory defaults, 2=return to factory defaults except communication parameters).
+                Defaults to 0.
+
+        Returns:
+            list: [status, data] or None on timeout
+
+        Warning:
+            This will reset the device and interrupt operations!
+
+        Example:
+            >>> conn = EtherNetIPSession("192.168.1.100")
+            >>> conn.registerSession()
+            >>> conn.resetService(resetType=0)  # Warm reset
+        """
         path = self.mkReqPath(CIP_OBJ_IDENTITY, inst, attr=None)
         data = struct.pack("B", resetType)
         return self.unconnSend(CI_SRV_RESET, path + data,
@@ -823,6 +1071,27 @@ class EtherNetIPSession(EtherNetIPSocket):
 
 
 class EtherNetIPExpConnection(EtherNetIPSession):
+    """
+    EtherNet/IP explicit connection with I/O capabilities.
+
+    Combines explicit messaging (request/response) with implicit I/O
+    (cyclic data exchange). Supports Forward Open/Close for establishing
+    I/O connections and producing/consuming data.
+
+    Args:
+        ipaddr (str): IP address of the target device
+
+    Attributes:
+        inAssem (list): Input assembly data bits
+        outAssem (list): Output assembly data bits
+        otconnid (int): Originator-to-Target connection ID
+        toconnid (int): Target-to-Originator connection ID
+        otapi (int): O->T actual packet interval (ms)
+        toapi (int): T->O actual packet interval (ms)        
+        prod_state (int): Producer thread state (0=stopped, 1=running)
+        seqnum (int): Sequence number for UDP packets
+    """
+
     def __init__(self, ipaddr):
         EtherNetIPSession.__init__(self, ipaddr)
         self.inAssem = None
@@ -838,9 +1107,21 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         self.seqnum = 0
 
     def mapIn(self, inAssem):
+        """
+        Map input assembly to this connection.
+
+        Args:
+            inAssem (list): List of input data bits
+        """
         self.inAssem = inAssem
 
     def mapOut(self, outAssem):
+        """
+        Map output assembly to this connection.
+
+        Args:
+            outAssem (list): List of output data bits
+        """
         self.outAssem = outAssem
 
     def sendFwdOpenReq(self, inputinst, outputinst, configinst, multiplier=1,   # noqa:C901
@@ -853,6 +1134,60 @@ class EtherNetIPExpConnection(EtherNetIPSession):
                        direction=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_DIRECTION_CLIENT,
                        trigger=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_TRIGGER_CYCLIC,
                        transport_class=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_CLASS_1):
+        """
+        Open an I/O connection with the device (Forward Open).
+
+        Establishes a CIP I/O connection for cyclic data exchange. This is
+        required before calling produce() to send output data.
+
+        Args:
+            inputinst (int): Input assembly instance number
+            outputinst (int): Output assembly instance number
+            configinst (int): Configuration assembly instance number
+            multiplier (int, optional): Connection timeout multiplier. Defaults to 1.
+            torpi (int, optional): Target-to-Originator RPI in ms. Defaults to 1000.
+            otrpi (int, optional): Originator-to-Target RPI in ms. Defaults to 1000.
+            multicast (bool, optional): Use multicast connection. Defaults to False.
+            inputsz (int, optional): Input size in bytes. Auto-detected if None.
+            outputsz (int, optional): Output size in bytes. Auto-detected if None.
+            fwdo (ForwardOpenReq, optional): Custom request packet. Defaults to None.
+            configData (bytes, optional): Configuration data. Defaults to None.
+            keyring_vendor (int, optional): Electronic key vendor ID. Defaults to 0.
+            keyring_devicetype (int, optional): Electronic key device type. Defaults to 0.
+            keyring_productcode (int, optional): Electronic key product code. Defaults to 0.
+            keyring_major (int, optional): Electronic key major revision. Defaults to 0.
+            keyring_minor (int, optional): Electronic key minor revision. Defaults to 0.
+            keyring_compat (bool, optional): Compatibility mode. Defaults to False.
+            path_class (int, optional): Connection path class. Defaults to 0x04.
+            fixed_connection_size (bool, optional): Fixed vs variable. Defaults to True.
+            priority (int, optional): Connection priority. Defaults to SCHEDULED.
+            direction (int, optional): Transport direction. Defaults to CLIENT.
+            trigger (int, optional): Transport trigger. Defaults to CYCLIC.
+            transport_class (int, optional): Transport class. Defaults to CLASS_1.
+
+        Returns:
+            int: 0 on success, extended error code on failure, None on timeout
+
+        Note:
+            - RPI (Requested Packet Interval) is in milliseconds
+            - Connection IDs and actual intervals are stored in instance variables
+            - Must call registerSession() before this method
+
+        Example:
+            >>> conn = enip.explicit_conn()
+            >>> conn.registerSession()
+            >>> # Open I/O connection: input=101, output=100, config=1
+            >>> result = conn.sendFwdOpenReq(
+            ...     inputinst=101,
+            ...     outputinst=100,
+            ...     configinst=1,
+            ...     torpi=100,  # 100ms input rate
+            ...     otrpi=100   # 100ms output rate
+            ... )
+            >>> if result == 0:
+            ...     print("Connection opened successfully")
+            ...     conn.produce()  # Start sending outputs
+        """
         rand = random.randint(1, config.FWD_OPEN_RANDOM_RANGE) + config.FWD_OPEN_RANDOM_BASE
         torpi *= config.FWD_OPEN_RPI_MULTIPLIER
         otrpi *= config.FWD_OPEN_RPI_MULTIPLIER
@@ -972,6 +1307,40 @@ class EtherNetIPExpConnection(EtherNetIPSession):
 
     def sendFwdCloseReq(self, inputinst, outputinst, configinst, path_class=0x04,
                         connection_serialno=None, fwdc=None):
+        """
+        Close an I/O connection with the device (Forward Close).
+
+        Terminates a previously opened CIP I/O connection. Should be called
+        after stopProduce() to properly clean up resources.
+
+        Args:
+            inputinst (int): Input assembly instance number (must match Forward Open)
+            outputinst (int): Output assembly instance number (must match Forward Open)
+            configinst (int): Configuration assembly instance (must match Forward Open)
+            path_class (int, optional): Connection path class. Defaults to 0x04.
+            connection_serialno (int, optional): Connection serial number.
+                Uses instance serial if None. Defaults to None.
+            fwdc (ForwardCloseReq, optional): Custom request packet. Defaults to None.
+
+        Returns:
+            int: 0 on success, None on timeout/error
+
+        Note:
+            Always call stopProduce() before closing the connection to
+            stop the producer thread gracefully.
+
+        Example:
+            >>> # Close I/O connection
+            >>> conn.stopProduce()  # Stop producer first!
+            >>> result = conn.sendFwdCloseReq(
+            ...     inputinst=101,
+            ...     outputinst=100,
+            ...     configinst=1
+            ... )
+            >>> if result == 0:
+            ...     print("Connection closed successfully")
+            >>> conn.unregisterSession()
+        """
         path = struct.pack(">BBB", 0x20, path_class, 0x24) + struct.pack("B", configinst)
         if outputinst is not None:
             path += struct.pack("B", 0x2c) + struct.pack("B", outputinst)
@@ -1015,6 +1384,18 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         return None
 
     def sendUdpIO(self, runidle=True):
+        """
+        Send output data via UDP to the device.
+
+        Packs output assembly bits into bytes and transmits them with
+        proper sequencing and connection headers.
+
+        Args:
+            runidle (bool, optional): Include run/idle header. Defaults to True.
+
+        Note:
+            Called automatically by producer thread. Usually not called directly.
+        """
         output = b""
         if runidle:
             output += b"\x01\x00\x00\x00"
@@ -1037,6 +1418,15 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         self.prodsock.sendto(pkt.pack(), (self.ipaddr, ENIP_UDP_PORT))
 
     def prodThread(self):
+        """
+        Producer thread main loop.
+
+        Continuously sends output data at the configured rate (otapi).
+        Thread-safe with proper locking.
+
+        Note:
+            Internal method - started by produce(), stopped by stopProduce().
+        """
         import time
         while True:
             with self._prod_state_lock:
@@ -1046,6 +1436,18 @@ class EtherNetIPExpConnection(EtherNetIPSession):
             time.sleep(self.otapi / 1000)
 
     def produce(self):
+        """
+        Start the output producer thread.
+
+        Begins cyclic transmission of output data to the device.
+        Thread-safe - can be called multiple times without issues.
+
+        Example:
+            >>> conn = enip.explicit_conn()
+            >>> conn.registerSession()
+            >>> conn.sendFwdOpenReq(101, 100, 1)
+            >>> conn.produce()  # Start sending outputs
+        """
         with self._prod_state_lock:
             if self.prod_state == 0:
                 self.prod_thread = EthernetIOThread(2, None, self)
@@ -1053,6 +1455,15 @@ class EtherNetIPExpConnection(EtherNetIPSession):
                 self.prod_thread.start()
 
     def stopProduce(self):
+        """
+        Stop the output producer thread.
+
+        Stops cyclic transmission of output data. Thread-safe.
+
+        Example:
+            >>> conn.stopProduce()  # Stop sending outputs
+            >>> conn.sendFwdCloseReq(101, 100, 1)
+        """
         with self._prod_state_lock:
             if self.prod_state == 1:
                 self.prod_state = 0
