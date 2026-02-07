@@ -1050,7 +1050,8 @@ class EtherNetIPSession(EtherNetIPSocket):
 
         Args:
             inst (int, optional): Identity object instance. Defaults to 1.
-            resetType (int, optional): Reset type (0=power cycle, 1=return to factory defaults, 2=return to factory defaults except communication parameters).
+            resetType (int, optional): Reset type (0=power cycle, 1=return to factory defaults,
+                2=return to factory defaults except communication parameters).
                 Defaults to 0.
 
         Returns:
@@ -1087,7 +1088,7 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         otconnid (int): Originator-to-Target connection ID
         toconnid (int): Target-to-Originator connection ID
         otapi (int): O->T actual packet interval (ms)
-        toapi (int): T->O actual packet interval (ms)        
+        toapi (int): T->O actual packet interval (ms)
         prod_state (int): Producer thread state (0=stopped, 1=running)
         seqnum (int): Sequence number for UDP packets
     """
