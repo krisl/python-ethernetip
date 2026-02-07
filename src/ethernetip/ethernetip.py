@@ -20,6 +20,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
 
+import logging
 import random
 import select
 import socket
@@ -128,6 +129,7 @@ CIP_ROUTER_ERROR_STILL_PROCESSING          = 0xFF  # Special marker to indicate 
 CIP_FWD_OPEN_EXTENDED_STATUS_VENDOR_OR_PRODUCT_CODE_MISMATCH = 0x114
 CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_CONFIGURATION_SIZE = 0x126
 
+logger = logging.getLogger(__name__)
 
 class EncapsulationPacket(dpkt.Packet):
     # commands
@@ -427,7 +429,7 @@ class EtherNetIP(object):
         :returns: array of bits with size of 8 times the size parameter
         """
         if (inst, conn) in self.assembly:
-            print("Reg assembly failed for iotype=", iotype)
+            logger.error("Reg assembly failed for iotype=%s", iotype)
             return None
         bits = []
         for i in range(size * 8):
@@ -705,7 +707,7 @@ class EtherNetIPSession(EtherNetIPSocket):
                     if chk != 0:
                         rsppkt = self.unconnSendValidRsp(service, chkdata, context)
                         if str(rsppkt) != str(pkt):
-                            print("Packets differ")
+                            logger.error("Packets differ")
                             assert (0)
                     return ret
         return None
