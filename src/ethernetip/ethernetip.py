@@ -881,9 +881,9 @@ class EtherNetIPSession(EtherNetIPSocket):
     def unconnSendValidRsp(self, service, data, context=0):
         # sz = len(data) + 17
         dsz = len(data) + 1
-        cpf2 = UnconnectedDataItem(type_id=CommandSpecificData.TYPE_ID_UNCONNECTED_MESSAGE,
-                                   length=dsz, data=data,
-                                   service=(service | UnconnectedDataItem.UNCONN_DATA_ITEM_SERVICE_RESPONSE))
+        cpf2 = UnconnectedDataItemResp(type_id=CommandSpecificData.TYPE_ID_UNCONNECTED_MESSAGE,
+                                       length=dsz, data=data,
+                                       service=(service | UnconnectedDataItem.UNCONN_DATA_ITEM_SERVICE_RESPONSE))
         cpf = CommandSpecificData(type_id=CommandSpecificData.TYPE_ID_NULL, length=0, data=cpf2)
         srr = SendRRPacket(interface_handle=0, timeout=10, data=cpf)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_SENDRRDATA,
