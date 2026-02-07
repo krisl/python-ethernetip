@@ -233,7 +233,7 @@ class ForwardOpenReq(dpkt.Packet):
     __hdr__ = (('mkpath', '5s', b"00000"),    # len, 2 path
                ('prio_tick', 'B', 0x0A),      # 4 Bit prio, 4 Bit tick time
                ('timeout_ticks', 'B', 0xF0),
-               ('otconnid', 'I', 0xdeadbeaf),
+               ('otconnid', 'I', 0xdeadbeef),
                ('toconnid', 'I', 0xaffedead),
                ('conn_serial', 'H', 0x4949),
                ('vendor', 'H', 1),
