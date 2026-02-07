@@ -874,6 +874,8 @@ class EtherNetIPSession(EtherNetIPSocket):
                         rsppkt = self.unconnSendValidRsp(service, chkdata, context)
                         if str(rsppkt) != str(pkt):
                             logger.error("Packets differ")
+                            logger.error(str(rsppkt))
+                            logger.error(str(pkt))
                             assert (0)
                     return ret
         return None
