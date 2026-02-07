@@ -749,7 +749,7 @@ class EtherNetIPSession(EtherNetIPSocket):
                                random.randint(1, 4026531839), chk, chkdata)
 
     def setAttrSingle(self, clas, inst, attr, data):
-        if str == type(data):
+        if isinstance(data, str):
             # string values need a special attention (add length before and a padding byte behind)
             data_len = len(data)
             data = struct.pack("BB", data_len, 0) + data.encode()
@@ -760,7 +760,7 @@ class EtherNetIPSession(EtherNetIPSocket):
                                random.randint(1, 4026531839), 0, "")
 
     def setAttrAll(self, clas, inst, data):
-        if str == type(data):
+        if isinstance(data, str):
             # string values need a special attention (add length before and a padding byte behind)
             data_len = len(data)
             data = struct.pack("BB", data_len, 0) + data.encode()
