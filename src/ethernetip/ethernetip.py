@@ -457,6 +457,7 @@ class EtherNetIP(object):
         self.assembly  = {}
         self.explicit  = []
         self.udpsock   = None
+        self.originator_udp_port = ENIP_UDP_PORT
         self.udpthread = None
         self.io_state  = 0
         self._io_state_lock = threading.Lock()
@@ -487,14 +488,15 @@ class EtherNetIP(object):
                 conn.mapOut(bits)
         return bits
 
-    def startIO(self):
+    def startIO(self, udp_port=ENIP_UDP_PORT):
         """
         Start produce IO
         """
         with self._io_state_lock:
             if self.io_state == 0:
                 self.udpsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                self.udpsock.bind(("0.0.0.0", ENIP_UDP_PORT))
+                self.udpsock.bind(("0.0.0.0", udp_port))
+                self.originator_udp_port = self.udpsock.getsockname()[1]
                 self.udpthread = EthernetIOThread(1, self)
                 self.io_state = 1
                 self.udpthread.start()
@@ -1137,7 +1139,8 @@ class EtherNetIPExpConnection(EtherNetIPSession):
                        priority=ForwardOpenReq.FORWARD_OPEN_CONN_PRIO_SCHEDULED,
                        direction=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_DIRECTION_CLIENT,
                        trigger=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_TRIGGER_CYCLIC,
-                       transport_class=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_CLASS_1):
+                       transport_class=ForwardOpenReq.FORWARD_OPEN_TRANSPORT_CLASS_1,
+                       originator_udp_port=None):
         """
         Open an I/O connection with the device (Forward Open).
 
@@ -1168,6 +1171,9 @@ class EtherNetIPExpConnection(EtherNetIPSession):
             direction (int, optional): Transport direction. Defaults to CLIENT.
             trigger (int, optional): Transport trigger. Defaults to CYCLIC.
             transport_class (int, optional): Transport class. Defaults to CLASS_1.
+            originator_udp_port (int, optional): UDP port where the originator
+                listens for Target-to-Originator I/O data. If omitted, no socket
+                address item is sent and targets use their default behavior.
 
         Returns:
             int: 0 on success, extended error code on failure, None on timeout
@@ -1266,8 +1272,20 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         cpf2 = UnconnectedDataItem(type_id=CommandSpecificData.TYPE_ID_UNCONNECTED_MESSAGE,
                                    length=dsz, data=fwdo,
                                    service=(CI_SRV_FORWARD_OPEN | UnconnectedDataItem.UNCONN_DATA_ITEM_SERVICE_REQUEST))
+        item_count = 2
+        cpf_data = bytes(cpf2)
+        if originator_udp_port is not None:
+            socket_info = SocketAddressInfo(sin_family=socket.AF_INET,
+                                            sin_port=originator_udp_port,
+                                            sin_addr=0,
+                                            sin_zero=bytes(8))
+            socket_item = UnconnectedDataItemHdr(type_id=CommandSpecificData.TYPE_ID_SOCKADDR_INFO_TARGET_ORIG,
+                                                 length=len(socket_info),
+                                                 data=socket_info)
+            item_count = 3
+            cpf_data += bytes(socket_item)
         cpf = CommandSpecificData(type_id=CommandSpecificData.TYPE_ID_NULL,
-                                  item_count=2, length=0, data=cpf2)
+                                  item_count=item_count, length=0, data=cpf_data)
         srr = SendRRPacket(interface_handle=0, timeout=0, data=cpf)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_SENDRRDATA,
                                   length=len(srr), session=self.session,

@@ -28,7 +28,40 @@ class TestBasic(unittest.TestCase):
             self.assertEqual(eip.assembly,{})
             self.assertEqual(eip.io_state, 0)
             self.assertEqual(eip.ip, "127.0.0.1")
+            self.assertEqual(eip.originator_udp_port, ethernetip.ENIP_UDP_PORT)
             self.assertIsNotNone(eip._io_state_lock)
+
+
+    def test_startio_defaults_to_enip_udp_port(self):
+        """Test startIO keeps the historical UDP port by default."""
+        with mock.patch('socket.socket') as mock_socket_class, \
+                mock.patch('ethernetip.ethernetip.EthernetIOThread') as mock_thread_class:
+            mock_socket = MagicMock()
+            mock_socket.getsockname.return_value = ("0.0.0.0", ethernetip.ENIP_UDP_PORT)
+            mock_socket_class.return_value = mock_socket
+
+            eip = ethernetip.EtherNetIP()
+            eip.startIO()
+
+            mock_socket.bind.assert_called_once_with(("0.0.0.0", ethernetip.ENIP_UDP_PORT))
+            self.assertEqual(eip.originator_udp_port, ethernetip.ENIP_UDP_PORT)
+            mock_thread_class.return_value.start.assert_called_once()
+
+
+    def test_startio_accepts_ephemeral_udp_port(self):
+        """Test startIO can bind an ephemeral UDP listener port."""
+        with mock.patch('socket.socket') as mock_socket_class, \
+                mock.patch('ethernetip.ethernetip.EthernetIOThread') as mock_thread_class:
+            mock_socket = MagicMock()
+            mock_socket.getsockname.return_value = ("0.0.0.0", 41234)
+            mock_socket_class.return_value = mock_socket
+
+            eip = ethernetip.EtherNetIP()
+            eip.startIO(udp_port=0)
+
+            mock_socket.bind.assert_called_once_with(("0.0.0.0", 0))
+            self.assertEqual(eip.originator_udp_port, 41234)
+            mock_thread_class.return_value.start.assert_called_once()
 
 
     def test_explicit_connection_creation(self):
@@ -39,6 +72,54 @@ class TestBasic(unittest.TestCase):
             c1 = eip.explicit_conn()
             c1.sock.connect.assert_called_with(('127.0.0.1', 44818))
             self.assertEqual(len(eip.explicit), 1)
+
+
+    def _sent_forward_open_cpf(self, mock_socket):
+        sent = mock_socket.send.call_args[0][0]
+        encap = ethernetip.EncapsulationPacket(sent)
+        srr = ethernetip.SendRRPacket(encap.data)
+        return ethernetip.CommandSpecificData(srr.data)
+
+
+    @patch('select.select')
+    def test_forward_open_omits_originator_socket_address_by_default(self, mock_select):
+        """Test Forward Open defaults to the historical two-item CPF."""
+        mock_select.return_value = ([], [], [])
+        with mock.patch('socket.socket') as mock_socket_class:
+            mock_socket = MagicMock()
+            mock_socket_class.return_value = mock_socket
+            conn = ethernetip.EtherNetIPExpConnection("192.168.1.100")
+
+            result = conn.sendFwdOpenReq(101, 100, 1)
+
+            self.assertIsNone(result)
+            cpf = self._sent_forward_open_cpf(mock_socket)
+            udi = ethernetip.UnconnectedDataItem(cpf.data)
+            self.assertEqual(cpf.item_count, 2)
+            self.assertEqual(len(cpf.data), 4 + udi.length)
+
+
+    @patch('select.select')
+    def test_forward_open_can_include_originator_socket_address(self, mock_select):
+        """Test Forward Open can advertise the originator UDP listener port."""
+        mock_select.return_value = ([], [], [])
+        with mock.patch('socket.socket') as mock_socket_class:
+            mock_socket = MagicMock()
+            mock_socket_class.return_value = mock_socket
+            conn = ethernetip.EtherNetIPExpConnection("192.168.1.100")
+
+            result = conn.sendFwdOpenReq(101, 100, 1, originator_udp_port=41234)
+
+            self.assertIsNone(result)
+            cpf = self._sent_forward_open_cpf(mock_socket)
+            udi = ethernetip.UnconnectedDataItem(cpf.data)
+            socket_item = ethernetip.UnconnectedDataItemHdr(cpf.data[4 + udi.length:])
+            socket_info = ethernetip.SocketAddressInfo(socket_item.data)
+            self.assertEqual(cpf.item_count, 3)
+            self.assertEqual(socket_item.type_id, ethernetip.CommandSpecificData.TYPE_ID_SOCKADDR_INFO_TARGET_ORIG)
+            self.assertEqual(socket_item.length, 16)
+            self.assertEqual(socket_info.sin_family, socket.AF_INET)
+            self.assertEqual(socket_info.sin_port, 41234)
 
 
 # =============================================================================
