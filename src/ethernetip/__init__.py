@@ -11,6 +11,7 @@ __version__ = '1.1.2'
 
 from .ethernetip import *
 from .cip_objects import CIPObject, IdentityObject
+from .cip_path import parseReqPath, parseConnectionPath
 
 # Note: list() is used to get a copy of the dict in order to avoid
 # "RuntimeError: dictionary changed size during iteration"
