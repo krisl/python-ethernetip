@@ -18,6 +18,7 @@ EtherNet/IP is an industrial network protocol that adapts the Common Industrial 
 
 - 🔌 **Explicit Messaging** - Request/response communication for configuration and data access
 - ⚡ **Implicit I/O** - High-speed cyclic data exchange for real-time control
+- 🎛️ **Adapter / Target Mode** - Act as an EtherNet/IP device: serve Identity, respond to Forward Open, and run Class 1 cyclic I/O
 - 🔍 **Device Discovery** - Network scanning and device identification
 - 🧵 **Thread-Safe** - Built-in locking mechanisms for concurrent operations
 - ⚙️ **Configurable** - Centralized configuration for timeouts, buffer sizes, and I/O parameters
@@ -147,6 +148,45 @@ conn.stopProduce()
 conn.sendFwdCloseReq(101, 100, 1)
 enip.stopIO()
 ```
+
+### Adapter / Target Mode
+
+Besides acting as a scanner (originator), the library can act as an
+EtherNet/IP **adapter** (target/device): it listens for scanner connections,
+serves the Identity object, responds to Forward Open / Forward Close, and runs
+Class 1 cyclic I/O.
+
+```python
+import time
+import ethernetip
+from ethernetip.adapter import EtherNetIPAdapter, IO_TYPE_CONSUME, IO_TYPE_PRODUCE
+from ethernetip.cip_objects import IdentityObject
+
+identity = IdentityObject(vendor_id=0x1234, device_type=0x000C,
+                          product_code=0x0001, product_name="my-device")
+adapter = EtherNetIPAdapter(ip="0.0.0.0", identity=identity)
+
+# O->T (consumed): bytes the scanner writes to us
+adapter.registerAssembly(150, 4, IO_TYPE_CONSUME,
+                         on_update=lambda data: print("got output:", data.hex()))
+# T->O (produced): bytes we serve to the scanner
+inp = adapter.registerAssembly(100, 4, IO_TYPE_PRODUCE)
+
+adapter.start()
+try:
+    while True:
+        time.sleep(1.0)
+        inp.data[0] ^= 0x01      # toggle a bit the scanner will see
+finally:
+    adapter.stop()
+```
+
+Assembly direction follows the device-vendor convention:
+
+- `IO_TYPE_PRODUCE` — produced by the adapter (Target → Originator "input").
+- `IO_TYPE_CONSUME` — consumed by the adapter (Originator → Target "output").
+
+A runnable version is in [`examples/adapter_example.py`](examples/adapter_example.py).
 
 ## 📚 API Overview
 
