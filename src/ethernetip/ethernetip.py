@@ -26,6 +26,7 @@ import select
 import socket
 import struct
 import threading
+import time
 
 import dpkt
 
@@ -467,6 +468,10 @@ class EtherNetIP(object):
         self.io_state  = 0
         self._io_state_lock = threading.Lock()
         self.ip = ip
+        # monotonic timestamp of the last received Class-1 I/O frame, or None if
+        # none has arrived yet. Lets originators detect a dropped connection
+        # (the producer stopped sending) since UDP itself reports no error.
+        self.last_io_recv = None
 
     def registerAssembly(self, iotype, size, inst, conn):
         """
@@ -536,6 +541,7 @@ class EtherNetIP(object):
                     raise
 
                 addr = addr[0]
+                self.last_io_recv = time.monotonic()
                 pkt = UdpRecvDataPacket(buf)
 
                 for inst in self.assembly:
