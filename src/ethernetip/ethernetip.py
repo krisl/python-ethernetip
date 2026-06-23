@@ -32,6 +32,11 @@ import dpkt
 ENIP_TCP_PORT   = 44818
 ENIP_UDP_PORT   = 2222
 
+# Default timeout (seconds) applied to the explicit-messaging TCP socket. Bounds
+# both connect() and the blocking recv()s so an unreachable or silent peer can't
+# hang the caller indefinitely. Callers may override via the session's timeout.
+ENIP_TCP_TIMEOUT = 5.0
+
 # Common Services
 CI_SRV_GET_ALL         = 0x01
 CI_SRV_SET_ATTR_ALL    = 0x02
@@ -613,9 +618,13 @@ class EtherNetIPSocket(object):
         conn_serial_num (int): Connection serial number counter
     """
 
-    def __init__(self, ip):
+    def __init__(self, ip, timeout=ENIP_TCP_TIMEOUT):
         self.ipaddr = ip
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        # Bound the connect (and subsequent recv) so an unreachable/silent peer
+        # raises socket.timeout instead of blocking for the OS connect timeout.
+        if timeout is not None:
+            self.sock.settimeout(timeout)
         self.sock.connect((self.ipaddr, ENIP_TCP_PORT))
         self.conn_serial_num = 0
 
