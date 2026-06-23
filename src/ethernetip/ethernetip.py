@@ -539,13 +539,18 @@ class EtherNetIP(object):
                     bits = self.assembly[inst][2]
                     # update i/o
                     if conn.ipaddr == addr and iotype == EtherNetIP.ENIP_IO_TYPE_INPUT and pkt.conn_id == conn.toconnid:
+                        # Bound to the registered assembly size: if the producer
+                        # sends a larger frame than configured, ignore the extra
+                        # bytes instead of overrunning the bit list.
+                        nbits = len(bits)
                         i = 0
                         for byte in pkt.data:
+                            if i >= nbits:
+                                break
                             for s in range(8):
-                                if byte & (1 << s):
-                                    bits[i] = True
-                                else:
-                                    bits[i] = False
+                                if i >= nbits:
+                                    break
+                                bits[i] = bool(byte & (1 << s))
                                 i += 1
 
     def explicit_conn(self, ipaddr=None):
