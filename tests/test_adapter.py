@@ -204,6 +204,70 @@ class TestLoopbackIntegration(unittest.TestCase):
             conn.sock.close()
             conn.prodsock.close()
 
+    def _make_originator(self):
+        """A minimal originator session/connection bound to the test adapter."""
+        import socket as _socket
+        import threading
+        eip = ethernetip.EtherNetIP("127.0.0.1")
+        conn = ethernetip.EtherNetIPExpConnection.__new__(ethernetip.EtherNetIPExpConnection)
+        conn.ipaddr = "127.0.0.1"
+        conn.conn_serial_num = 0
+        conn.session = 0
+        conn.inAssem = None
+        conn.outAssem = None
+        conn.otconnid = 0
+        conn.toconnid = 0
+        conn.otapi = 100
+        conn.toapi = 100
+        conn.prod_state = 0
+        conn._prod_state_lock = threading.Lock()
+        conn.prod_thread = None
+        conn.prodsock = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
+        conn.seqnum = 0
+        conn.sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        conn.sock.connect(("127.0.0.1", self.adapter.tcp_port))
+        eip.explicit.append(conn)
+        return eip, conn
+
+    def test_forward_open_rejects_inverted_directions(self):
+        # The adapter must verify the originator referenced each connection point
+        # in the correct direction (O->T = consume, T->O = produce), not just by
+        # instance number. A swapped config must be rejected, not silently
+        # connected (which would serve an empty consume buffer of zeros).
+        import ethernetip.ethernetip as eipmod
+        orig_udp = eipmod.ENIP_UDP_PORT
+        eipmod.ENIP_UDP_PORT = self.adapter.udp_port
+        eip, conn = self._make_originator()
+        try:
+            self.assertEqual(conn.registerSession(), 0)
+            eip.startIO(udp_port=_free_port())
+            eip.registerAssembly(eip.ENIP_IO_TYPE_OUTPUT, self.SIZE, self.OUT_INST, conn)
+            eip.registerAssembly(eip.ENIP_IO_TYPE_INPUT, self.SIZE, self.IN_INST, conn)
+
+            # Correct: inputinst=produce(IN), outputinst=consume(OUT) -> accepted.
+            res_ok = conn.sendFwdOpenReq(self.IN_INST, self.OUT_INST, self.CFG_INST,
+                                         torpi=50, otrpi=50,
+                                         originator_udp_port=eip.originator_udp_port)
+            self.assertEqual(res_ok, 0, "matching directions should be accepted")
+            conn.sendFwdCloseReq(self.IN_INST, self.OUT_INST, self.CFG_INST)
+
+            # Inverted: O->T now points at the produce assembly -> rejected.
+            res_bad = conn.sendFwdOpenReq(self.OUT_INST, self.IN_INST, self.CFG_INST,
+                                          torpi=50, otrpi=50,
+                                          originator_udp_port=eip.originator_udp_port)
+            self.assertEqual(
+                res_bad,
+                ethernetip.CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_APPLICATION_PATH,
+                "inverted directions must be rejected with 0x117")
+        finally:
+            eipmod.ENIP_UDP_PORT = orig_udp
+            try:
+                eip.stopIO()
+            except Exception:
+                pass
+            conn.sock.close()
+            conn.prodsock.close()
+
 
 if __name__ == "__main__":
     unittest.main()

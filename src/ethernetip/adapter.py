@@ -51,6 +51,7 @@ from .ethernetip import (
     CIP_ROUTER_ERROR_NOT_ENOUGH_DATA,
     CIP_ROUTER_ERROR_TOO_MUCH_DATA,
     CIP_FWD_OPEN_EXTENDED_STATUS_VENDOR_OR_PRODUCT_CODE_MISMATCH,
+    CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_APPLICATION_PATH,
     CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_CONFIGURATION_SIZE,
     EtherNetIP,
     EncapsulationPacket,
@@ -486,6 +487,20 @@ class EtherNetIPAdapter(object):
         if ot_asm is None or to_asm is None:
             return self._buildForwardOpenFail(session, ctx,
                                               CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_CONFIGURATION_SIZE)
+
+        # The connection points are positional in the path ([config,] O->T, T->O),
+        # but position alone does not guarantee the originator referenced them in
+        # the right direction. Verify against how each assembly was registered so
+        # a swapped config is rejected loudly instead of "connecting" and then
+        # serving an empty consume buffer (all zeros).
+        if ot_asm.iotype != IO_TYPE_CONSUME or to_asm.iotype != IO_TYPE_PRODUCE:
+            logger.warning(
+                "Forward Open rejected: direction mismatch (O->T inst=%d is %s, "
+                "T->O inst=%d is %s; expected consume/produce)",
+                ot_inst, "consume" if ot_asm.iotype == IO_TYPE_CONSUME else "produce",
+                to_inst, "produce" if to_asm.iotype == IO_TYPE_PRODUCE else "consume")
+            return self._buildForwardOpenFail(session, ctx,
+                                              CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_APPLICATION_PATH)
 
         # originator T->O UDP endpoint (from sockaddr item if present, else default)
         originator_udp_port = ENIP_UDP_PORT

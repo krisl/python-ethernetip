@@ -133,6 +133,9 @@ CIP_ROUTER_ERROR_STILL_PROCESSING          = 0xFF  # Special marker to indicate 
 
 # Extended status in Forward open response
 CIP_FWD_OPEN_EXTENDED_STATUS_VENDOR_OR_PRODUCT_CODE_MISMATCH = 0x114
+# Invalid produced or consumed application path: a referenced connection point
+# does not exist or does not match the requested direction.
+CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_APPLICATION_PATH = 0x117
 CIP_FWD_OPEN_EXTENDED_STATUS_INVALID_CONFIGURATION_SIZE = 0x126
 
 logger = logging.getLogger(__name__)
