@@ -642,15 +642,20 @@ class EtherNetIPAdapter(object):
         payload = pkt.data
         asm = conn.ot_assembly
         if asm is not None and payload:
-            # O->T Class 1 carries a 4-byte run/idle header ahead of the data.
-            if len(payload) == asm.size + _RUN_IDLE_LEN:
+            # O->T Class 1 carries a 4-byte run/idle header ahead of the assembly
+            # data. Strip it unconditionally rather than only when the frame is
+            # exactly asm.size + 4: the originator may size its output assembly
+            # independently of what we registered (e.g. send just the bytes it
+            # needs), and byte 0 must still land on byte 0. Whatever remains is
+            # copied up to our assembly size; extra bytes are ignored and a short
+            # frame leaves the tail untouched.
+            if len(payload) >= _RUN_IDLE_LEN:
                 payload = payload[_RUN_IDLE_LEN:]
-            elif len(payload) > asm.size:
-                payload = payload[-asm.size:]
             n = min(len(payload), asm.size)
-            asm.data[:n] = payload[:n]
-            if asm.on_update is not None:
-                asm.on_update(bytes(asm.data))
+            if n:
+                asm.data[:n] = payload[:n]
+                if asm.on_update is not None:
+                    asm.on_update(bytes(asm.data))
         conn.last_rx = time.time()
 
     def _maybeAnswerUdpListIdentity(self, buf, addr):

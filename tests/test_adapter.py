@@ -229,6 +229,44 @@ class TestLoopbackIntegration(unittest.TestCase):
         eip.explicit.append(conn)
         return eip, conn
 
+    def test_consume_aligns_when_originator_output_is_smaller(self):
+        # The adapter registered an 8-byte consume assembly, but the originator
+        # sizes its output at 4 bytes. The 4-byte run/idle header must still be
+        # stripped so the originator's byte 0 lands on consume byte 0 -- not be
+        # shifted by 4. Markers avoid the run/idle pattern (01 00 00 00).
+        big_consume = self.adapter.registerAssembly(152, 8, IO_TYPE_CONSUME)
+        import ethernetip.ethernetip as eipmod
+        orig_udp = eipmod.ENIP_UDP_PORT
+        eipmod.ENIP_UDP_PORT = self.adapter.udp_port
+        eip, conn = self._make_originator()
+        try:
+            self.assertEqual(conn.registerSession(), 0)
+            eip.startIO(udp_port=_free_port())
+            outbits = eip.registerAssembly(eip.ENIP_IO_TYPE_OUTPUT, 4, 152, conn)  # 4-byte output
+            eip.registerAssembly(eip.ENIP_IO_TYPE_INPUT, self.SIZE, self.IN_INST, conn)
+            res = conn.sendFwdOpenReq(self.IN_INST, 152, self.CFG_INST,
+                                      torpi=50, otrpi=50,
+                                      originator_udp_port=eip.originator_udp_port)
+            self.assertEqual(res, 0, "Forward Open should succeed")
+
+            outbits[1] = True  # assembly byte0 bit1 -> 0x02
+            outbits[8] = True  # assembly byte1 bit0 -> 0x01
+            conn.produce()
+            time.sleep(0.4)
+            self.assertEqual(big_consume.data[0], 0x02,
+                             "output byte 0 must land on consume byte 0 (run/idle stripped)")
+            self.assertEqual(big_consume.data[1], 0x01,
+                             "output byte 1 must land on consume byte 1")
+            conn.stopProduce()
+        finally:
+            eipmod.ENIP_UDP_PORT = orig_udp
+            try:
+                eip.stopIO()
+            except Exception:
+                pass
+            conn.sock.close()
+            conn.prodsock.close()
+
     def test_forward_open_rejects_inverted_directions(self):
         # The adapter must verify the originator referenced each connection point
         # in the correct direction (O->T = consume, T->O = produce), not just by
