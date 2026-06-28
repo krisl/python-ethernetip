@@ -553,6 +553,7 @@ class EtherNetIP(object):
                     bits = self.assembly[inst][2]
                     # update i/o
                     if conn.ipaddr == addr and iotype == EtherNetIP.ENIP_IO_TYPE_INPUT and pkt.conn_id == conn.toconnid:
+                        conn.last_input_seq_num = pkt.seq_num
                         # Bound to the registered assembly size: if the producer
                         # sends a larger frame than configured, ignore the extra
                         # bytes instead of overrunning the bit list.
@@ -1134,6 +1135,7 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         self.prod_thread = None
         self.prodsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.seqnum = 0
+        self.last_input_seq_num = 0
 
     def mapIn(self, inAssem):
         """
