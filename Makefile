@@ -1,8 +1,16 @@
 help:
+	@echo "sync - create/update venv via uv sync"
+	@echo "lock - generate uv.lock"
 	@echo "nox - trigger nox build"
 	@echo "clean - remove all build/python artifacts"
 	@echo "clean-build - remove build artifacts"
 	@echo "clean-pyc - remove Python file artifacts"
+
+sync:
+	uv sync
+
+lock:
+	uv lock
 
 nox:
 	nox
@@ -31,7 +39,5 @@ clean-pyc:
 	find . -name '*~' -exec rm -f {} +
 
 upload_pypi:
-	python3 -m build
-	echo "Use username __token__ and the upload token as password starting with pypi-"
-	python3 -m twine upload dist/*
-
+	uv build
+	uv publish

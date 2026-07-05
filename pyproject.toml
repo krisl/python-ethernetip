@@ -1,6 +1,40 @@
 [build-system]
-requires = [
-    "setuptools>=42",
-    "wheel"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ethernetip"
+version = "1.1.2"
+description = "Basic EtherNet/IP scanner"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+    {name = "Sebastian Block", email = "sebastian.block@world-wi.de"},
 ]
-build-backend = "setuptools.build_meta"
+requires-python = ">=3.12"
+dependencies = ["dpkt"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+urls = {Homepage = "https://codeberg.org/paperwork/python-ethernetip"}
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ethernetip"]
+
+[tool.flake8]
+ignore = ["E221", "W503"]
+exclude = [".git", "__pycache__", "docs/source/conf.py", "old", "build", "dist"]
+max-complexity = 12
+max-line-length = 140
+
+[tool.pytest.ini_options]
+addopts = "-v"
+testpaths = ["tests"]
+norecursedirs = [".tox", ".git", "*.egg-info", "__pycache__", "dist", "build"]
