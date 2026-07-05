@@ -1,8 +1,7 @@
-# python-ethernetip
+# ethernetip2
 
 [![Python Version](https://img.shields.io/badge/python-2.7%20%7C%203.7+-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Code Style](https://img.shields.io/badge/code%20style-flake8-blue.svg)](https://flake8.pycqa.org/)
 
 A Python implementation of the **EtherNet/IP** protocol for industrial automation and control systems.
 
@@ -30,15 +29,15 @@ EtherNet/IP is an industrial network protocol that adapts the Common Industrial 
 ### Release Installation
 
 ```bash
-pip install ethernetip
+pip install ethernetip2
 ```
 
 ### From Source
 
 ```bash
-git clone https://codeberg.org/paperwork/python-ethernetip.git
+git clone https://github.com/krisl/python-ethernetip.git
 cd python-ethernetip
-pip install -e .
+uv sync
 ```
 
 ### Dependencies
@@ -311,15 +310,17 @@ Check out the [`examples/`](examples/) directory for more detailed examples:
 
 ## 🛠️ Development
 
-This library uses `nox` to trigger tests, doc generation and code style check.
+This project uses `uv` for environment management and `nox` for test/lint/docs.
 
 ```bash
-make nox
+uv sync        # install the project into the venv
+uv run pytest  # run tests
+make nox       # run full nox suite
 ```
 
 ### Code Style
 
-This project follows PEP 8 with some modifications (see `setup.cfg`):
+This project follows PEP 8 with some modifications (see `pyproject.toml`):
 
 ### Building Documentation
 
@@ -352,7 +353,7 @@ This project is licensed under the **MIT License** - see the [LICENSE](LICENSE) 
 
 - **EtherNet/IP Specification**: [ODVA Website](https://www.odva.org/)
 - **CIP Common Services**: [ODVA CIP Documentation](https://www.odva.org/technology-standards/key-technologies/common-industrial-protocol-cip/)
-- **Issue Tracker**: [Codeberg Issues](https://codeberg.org/paperwork/python-ethernetip/issues)
+Original project by Sebastian Block — https://codeberg.org/paperwork/python-ethernetip
 
 ## Version History
 

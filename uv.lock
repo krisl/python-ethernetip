@@ -12,7 +12,7 @@ wheels = [
 ]
 
 [[package]]
-name = "ethernetip"
+name = "ethernetip2"
 version = "1.1.2"
 source = { editable = "." }
 dependencies = [
