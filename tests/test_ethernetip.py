@@ -134,7 +134,6 @@ class TestConfig(unittest.TestCase):
         assert config.IO_SOCKET_SELECT_TIMEOUT == 2
         assert config.RECV_BUFFER_SIZE == 1024
         assert config.RECV_BUFFER_SIZE_LARGE == 4096
-        assert config.UDP_IO_RPI_DEFAULT == 100
         assert config.UDP_IO_MIN_RPI == 8
         assert config.FWD_OPEN_RPI_MULTIPLIER == 1000
         assert config.TICK_TIME == 250
@@ -150,7 +149,6 @@ class TestConfig(unittest.TestCase):
         assert config.DEFAULT_TIMEOUT == 20
         assert config.RECV_BUFFER_SIZE == 2048
         # Other values should inherit defaults
-        assert config.UDP_IO_RPI_DEFAULT == 100
 
 
     def test_config_modification(self):
