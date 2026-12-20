@@ -686,7 +686,7 @@ class EtherNetIPSocket(object):
         udpsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         # udpsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         udpsock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        context = random.randint(1, 4026531839)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_LISTIDENTITY,
                                   sender_context=context.to_bytes(8, byteorder='big'))
         udpsock.sendto(pkt.pack(), (broadcastAddress, ENIP_TCP_PORT))
@@ -719,7 +719,7 @@ class EtherNetIPSocket(object):
             ...     print(f"Product: {identity.product_name.decode()}")
             ...     print(f"Vendor ID: {identity.vendor_id}")
         """
-        context = random.randint(1, 4026531839)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_LISTIDENTITY,
                                   sender_context=context.to_bytes(8, byteorder='big'))
         self.sock.send(pkt.pack())
@@ -748,7 +748,7 @@ class EtherNetIPSocket(object):
             >>> if services:
             ...     print(f"Capabilities: 0x{services.capability_flags:04X}")
         """
-        context = random.randint(1, 4026531839)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_LISTSERVICES,
                                   sender_context=context.to_bytes(8, byteorder='big'))
         self.sock.send(pkt.pack())
@@ -802,7 +802,7 @@ class EtherNetIPSession(EtherNetIPSocket):
             >>> if session.registerSession() == 0:
             ...     print("Session registered successfully")
         """
-        context = random.randint(1, 4026531839)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         csd = RegisterSessionPacket(protocol_version=1, option_flag=0)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_REGISTERSESSION,
                                   length=len(csd), sender_context=context.to_bytes(8, byteorder='big'), data=csd)
@@ -830,14 +830,14 @@ class EtherNetIPSession(EtherNetIPSocket):
             >>> # ... do work ...
             >>> session.unregisterSession()
         """
-        context = random.randint(1, 4026531839)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_UNREGISTERSESSION,
                                   length=0, session=self.session, sender_context=context.to_bytes(8, byteorder='big'), data=b'')
         self.sock.send(pkt.pack())
         self.session = 0
 
     def sendEncap(self, command, data):
-        context = random.randint(1, 4026531839)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=command, length=len(data), sender_context=context.to_bytes(8, byteorder='big'), data=data)
         return self.sock.send(pkt.pack())
 
@@ -912,9 +912,10 @@ class EtherNetIPSession(EtherNetIPSocket):
 
         csd = struct.pack("BB", 1, 250)  # 250 ticks -> 500 ms
         path = self.mkReqPath(CIP_OBJ_CONNMANAGER, 1, None)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
 
         return self.unconnSend(0x52, path + csd + message_request + route_path,
-                               random.randint(1, 4026531839), chk, chkdata)
+                               context, chk, chkdata)
 
     def getAttrSingle(self, clas, inst, attr, data=b'', chk=0, chkdata="\x00", service=CI_SRV_GET_ATTR_SINGLE, port=None, slot=None):
         """
@@ -945,8 +946,9 @@ class EtherNetIPSession(EtherNetIPSocket):
             ...     print(f"Vendor ID: {vendor_id}")
         """
         path = self.mkReqPath(clas, inst, attr)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         return self.unconnSend(service, path + data,
-                               random.randint(1, 4026531839), chk, chkdata, port, slot)
+                               context, chk, chkdata, port, slot)
 
     def getAttrAll(self, clas, inst, data=b'', chk=0, chkdata="\x00"):
         """
@@ -975,8 +977,9 @@ class EtherNetIPSession(EtherNetIPSocket):
             ...     print(f"Identity data: {data.hex()}")
         """
         path = self.mkReqPath(clas, inst, None)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         return self.unconnSend(CI_SRV_GET_ALL, path + data,
-                               random.randint(1, 4026531839), chk, chkdata)
+                               context, chk, chkdata)
 
     def setAttrSingle(self, clas, inst, attr, data):
         """
@@ -1015,8 +1018,9 @@ class EtherNetIPSession(EtherNetIPSocket):
             if data_len & 1:
                 data += b"\x00"
         path = self.mkReqPath(clas, inst, attr)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         return self.unconnSend(CI_SRV_SET_ATTR_SINGLE, path + data,
-                               random.randint(1, 4026531839), 0, "")
+                               context, 0, "")
 
     def setAttrAll(self, clas, inst, data):
         """
@@ -1052,8 +1056,9 @@ class EtherNetIPSession(EtherNetIPSocket):
             if data_len & 1:
                 data += b"\x00"
         path = self.mkReqPath(clas, inst, None)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         return self.unconnSend(CI_SRV_SET_ATTR_ALL, path + data,
-                               random.randint(1, 4026531839), 0, "")
+                               context, 0, "")
 
     def resetService(self, inst=1, resetType=0):
         """
@@ -1078,8 +1083,9 @@ class EtherNetIPSession(EtherNetIPSocket):
         """
         path = self.mkReqPath(CIP_OBJ_IDENTITY, inst, attr=None)
         data = struct.pack("B", resetType)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         return self.unconnSend(CI_SRV_RESET, path + data,
-                               random.randint(1, 4026531839), 0, "")
+                               context, 0, "")
 
 
 class EtherNetIPExpConnection(EtherNetIPSession):
@@ -1293,9 +1299,10 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         cpf = CommandSpecificData(type_id=CommandSpecificData.TYPE_ID_NULL,
                                   item_count=item_count, length=0, data=cpf_data)
         srr = SendRRPacket(interface_handle=0, timeout=0, data=cpf)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_SENDRRDATA,
                                   length=len(srr), session=self.session,
-                                  sender_context=random.randint(1, 4026531839).to_bytes(8, byteorder='big'),
+                                  sender_context=context.to_bytes(8, byteorder='big'),
                                   data=srr)
         self.sock.send(pkt.pack())
         inp, out, err = select.select([self.sock], [], [], 10)
@@ -1392,9 +1399,10 @@ class EtherNetIPExpConnection(EtherNetIPSession):
         cpf = CommandSpecificData(type_id=CommandSpecificData.TYPE_ID_NULL,
                                   item_count=2, length=0, data=cpf2)
         srr = SendRRPacket(interface_handle=0, timeout=0, data=cpf)
+        context = random.randint(config.RANDOM_CONTEXT_MIN, config.RANDOM_CONTEXT_MAX)
         pkt = EncapsulationPacket(command=EncapsulationPacket.ENCAP_CMD_SENDRRDATA,
                                   length=len(srr), session=self.session,
-                                  sender_context=random.randint(1, 4026531839).to_bytes(8, byteorder='big'),
+                                  sender_context=context.to_bytes(8, byteorder='big'),
                                   data=srr)
         self.sock.send(pkt.pack())
         inp, out, err = select.select([self.sock], [], [], 10)
