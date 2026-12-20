@@ -617,6 +617,7 @@ class EtherNetIPSocket(object):
     def __init__(self, ip):
         self.ipaddr = ip
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.settimeout(float(config.DEFAULT_TIMEOUT))
         self.sock.connect((self.ipaddr, ENIP_TCP_PORT))
         self.conn_serial_num = 0
 
