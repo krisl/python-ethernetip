@@ -152,7 +152,6 @@ class EtherNetIPConfig:
     FWD_OPEN_RANDOM_RANGE = 0xFFFF
 
     # UDP I/O timing
-    UDP_IO_RPI_DEFAULT = 100  # ms
     UDP_IO_MIN_RPI = 8  # ms
 
     # Misc
