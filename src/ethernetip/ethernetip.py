@@ -506,9 +506,15 @@ class EtherNetIP(object):
         Stop producing IO
         """
         with self._io_state_lock:
-            if self.io_state == 1:
-                self.io_state = 0
-                self.udpsock.close()
+            if self.io_state != 1:
+                return
+            self.io_state = 0
+        # The lock must be released before joining to avoid deadlock
+        # because the listeneracquires the lock on every iteration.
+        if self.udpthread is not None:
+            self.udpthread.join()
+        if self.udpsock is not None:
+            self.udpsock.close()
 
     def listenUDP(self):
         """
